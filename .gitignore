@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+notebooks/executed_results.ipynb
+
+# LaTeX build artifacts
+report/*.aux
+report/*.log
+report/*.toc
+report/*.out
+report/*.synctex.gz
+report/*.fls
+report/*.fdb_latexmk

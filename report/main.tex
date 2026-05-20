@@ -1,0 +1,412 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{hyperref}
+\usepackage{cleveref}
+\usepackage{float}
+
+\graphicspath{{../results/}}
+
+\title{Combustion Kinetics in Constant-Volume and Constant-Pressure Reactors: A Comparative Study for UAV Propulsion Applications}
+\author{Jakub Maliszewski\\[0.5em]
+\small Warsaw University of Technology\\
+\small Faculty of Power and Aeronautical Engineering\\[0.3em]
+\small Course: Metody Komputerowe w Spalaniu (MKWS)\\
+\small Instructor: dr inż.\ Mateusz Żbikowski}
+\date{2025}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This report presents a computational study of combustion kinetics in constant-volume (CV) and constant-pressure (CP) reactors, corresponding to the combustion processes in piston engines (Otto cycle) and gas turbine combustors (Brayton cycle). Using Cantera 3.2.0 with the GRI-Mech~3.0 mechanism (53~species, 325~reactions), we analyze ignition delay times, species evolution, pollutant formation, and reaction sensitivity for propane/air mixtures. The study is motivated by a fixed-wing UAV design requiring propulsion selection for cruise at \SI{700}{km/h} up to \SI{3}{km} altitude. Results show that CV combustion reaches \SI{10}{\percent} higher peak temperatures than CP combustion under identical initial conditions, producing approximately \SI{50}{\percent} more thermal NO$_x$. Ignition delays follow Arrhenius-type temperature dependence and scale as $\tau \propto P^{-0.77}$ with pressure. Sensitivity analysis identifies formaldehyde decomposition (CH$_2$O + H $\rightleftharpoons$ H$_2$ + HCO) as the reaction most strongly influencing ignition delay.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ============================================================
+\section{Introduction}
+\label{sec:intro}
+
+The choice of propulsion system for unmanned aerial vehicles (UAVs) operating at high subsonic speeds involves fundamental trade-offs in combustion performance, emissions, and thermal management. Piston engines and turbojets employ fundamentally different combustion modes --- constant-volume and constant-pressure, respectively --- which lead to distinct kinetic behaviors and pollutant formation characteristics.
+
+This project uses computational kinetic modeling to compare these two combustion modes. Rather than focusing solely on thermodynamic cycle efficiency, the emphasis is on the combustion process itself: how fuel breaks down, how radicals form and propagate, which reactions control ignition timing, and how operating conditions affect pollutant emissions.
+
+The practical context is a fixed-wing UAV with the following mission profile:
+\begin{itemize}
+    \item Cruise speed: \SI{700}{km/h} (\SI{194.4}{m/s})
+    \item Operating altitude: 0--\SI{3000}{m}
+    \item Candidate propulsion: piston engine (Otto cycle) vs.\ turbojet (Brayton cycle)
+\end{itemize}
+
+All simulations use propane (C$_3$H$_8$) as the fuel surrogate with GRI-Mech~3.0, which includes detailed nitrogen chemistry (thermal Zeldovich NO$_x$ mechanism). For the thermodynamic cycle analysis, n-dodecane (n-C$_{12}$H$_{26}$) is additionally used as a Jet-A surrogate with the Reitz mechanism (100~species, 553~reactions).
+
+% ============================================================
+\section{Literature Review}
+\label{sec:literature}
+
+\subsection{Chemical Kinetics of Hydrocarbon Combustion}
+
+The combustion of hydrocarbons proceeds through a complex chain-branching mechanism involving hundreds of elementary reactions. The GRI-Mech~3.0 mechanism \cite{grimechweb} is a widely validated detailed mechanism for natural gas combustion that includes 53~species and 325~reactions, covering C$_1$--C$_3$ hydrocarbon chemistry and the full nitrogen oxide formation pathway. It has been extensively validated against experimental data for ignition delays, flame speeds, and species profiles \cite{smith1999}.
+
+Ignition delay time, defined as the time from initial conditions to the onset of rapid heat release, is a fundamental parameter characterizing fuel reactivity. It follows an Arrhenius-type temperature dependence:
+\begin{equation}
+    \tau_{\mathrm{ign}} \propto \exp\left(\frac{E_a}{RT}\right) \cdot P^n \cdot \phi^m
+    \label{eq:arrhenius}
+\end{equation}
+where $E_a$ is the global activation energy, $P$ is pressure, and $\phi$ is the equivalence ratio. The pressure exponent $n$ is typically negative, reflecting increased collision frequency at higher pressures.
+
+Experimental measurements of propane ignition delay times in shock tubes have been reported by Cadman et~al.\ \cite{cadman2000} and Petersen et~al.\ \cite{petersen1999}, providing validation data for computational models. These studies confirm the Arrhenius-type dependence with global activation energies in the range of 150--\SI{200}{kJ/mol} for C$_3$H$_8$/air mixtures.
+
+\subsection{Pollutant Formation Mechanisms}
+
+\paragraph{Thermal NO$_x$ (Zeldovich mechanism).} The dominant pathway for NO formation at high temperatures ($T > \SI{1800}{K}$) involves three reactions \cite{zeldovich1946}:
+\begin{align}
+    \text{N}_2 + \text{O} &\rightleftharpoons \text{NO} + \text{N} \label{eq:zeld1} \\
+    \text{N} + \text{O}_2 &\rightleftharpoons \text{NO} + \text{O} \label{eq:zeld2} \\
+    \text{N} + \text{OH} &\rightleftharpoons \text{NO} + \text{H} \label{eq:zeld3}
+\end{align}
+The first reaction (\ref{eq:zeld1}) has a high activation energy (\SI{\sim 319}{kJ/mol}), making the process strongly temperature-dependent. The extended Zeldovich mechanism (including reaction~\ref{eq:zeld3}) is particularly important in fuel-rich conditions where OH concentrations are significant.
+
+\paragraph{CO formation.} Carbon monoxide is an intermediate product of hydrocarbon oxidation. The primary CO oxidation pathway is CO + OH $\rightarrow$ CO$_2$ + H, which is kinetically limited at lower temperatures. The equilibrium CO concentration increases with temperature due to CO$_2$ dissociation, and with equivalence ratio due to oxygen deficiency in rich mixtures \cite{turns2012}.
+
+\subsection{Constant-Volume vs.\ Constant-Pressure Combustion}
+
+In a constant-volume reactor (modeling the piston engine combustion chamber), the pressure rises during combustion, leading to higher peak temperatures compared to constant-pressure combustion. This pressure--temperature coupling has significant implications for both ignition dynamics and pollutant formation \cite{turns2012}. Heywood~\cite{heywood2018} provides a comprehensive treatment of the differences between these combustion modes in the context of internal combustion engines.
+
+% ============================================================
+\section{Computational Model}
+\label{sec:model}
+
+\subsection{Software and Mechanisms}
+
+All simulations were performed using Cantera 3.2.0 \cite{cantera} with the following chemical mechanisms:
+\begin{itemize}
+    \item \textbf{GRI-Mech 3.0}: 53 species, 325 reactions. Used for all kinetic analyses (ignition delay, species evolution, emissions, sensitivity). Includes full NO$_x$ chemistry.
+    \item \textbf{nDodecane\_Reitz}: 100 species, 553 reactions. Used for Brayton cycle thermodynamic analysis with n-dodecane (Jet-A surrogate). Does not include nitrogen chemistry.
+\end{itemize}
+
+\subsection{Reactor Models}
+
+Two reactor types from Cantera were used:
+\begin{itemize}
+    \item \texttt{IdealGasReactor}: constant-volume (CV) reactor, modeling piston engine combustion. The volume is fixed; pressure rises with temperature during heat release.
+    \item \texttt{IdealGasConstPressureReactor}: constant-pressure (CP) reactor, modeling gas turbine combustor conditions. Pressure remains constant; volume increases during combustion.
+\end{itemize}
+
+The ignition delay $\tau_{\mathrm{ign}}$ is defined as the time at which the maximum temperature gradient $\mathrm{d}T/\mathrm{d}t$ occurs.
+
+\subsection{Thermodynamic Cycle Models}
+
+For the Otto cycle, four states are computed:
+\begin{enumerate}
+    \item Intake at ambient conditions ($T_1$, $P_1$)
+    \item Isentropic compression to volume $v_2 = v_1/\mathrm{CR}$ (via $S$, $V$ specification)
+    \item Constant-volume equilibrium combustion (\texttt{gas.equilibrate('UV')})
+    \item Isentropic expansion to $v_1$ (via $S$, $V$ specification)
+\end{enumerate}
+Net specific work is $w_{\mathrm{net}} = u_1 - u_4$, and thermal efficiency is $\eta = w_{\mathrm{net}} / (Y_f \cdot \mathrm{LHV})$.
+
+The Brayton cycle follows an analogous procedure with isentropic compression/expansion in pressure coordinates and constant-pressure combustion (\texttt{gas.equilibrate('HP')}), with $w_{\mathrm{net}} = h_1 - h_4$.
+
+\subsection{ISA Atmosphere Model}
+
+The International Standard Atmosphere (ISA) provides ambient conditions as a function of altitude:
+\begin{equation}
+    T(h) = T_0 - Lh, \quad P(h) = P_0 \left(\frac{T}{T_0}\right)^{g/(RL)}, \quad \rho = \frac{P}{RT}
+\end{equation}
+where $T_0 = \SI{288.15}{K}$, $P_0 = \SI{101325}{Pa}$, and $L = \SI{0.0065}{K/m}$.
+
+% ============================================================
+\section{Results and Discussion}
+\label{sec:results}
+
+\subsection{Species Evolution During Combustion}
+
+\subsubsection{Constant-Volume (Otto) Combustion}
+
+\Cref{fig:species_cv} shows the time-resolved combustion of a stoichiometric C$_3$H$_8$/air mixture in a CV reactor at $T_0 = \SI{1150}{K}$ and $P_0 = \SI{20}{bar}$. The ignition delay is $\tau_{\mathrm{ign}} = \SI{2.22}{ms}$, after which the temperature rises sharply to \SI{3093}{K}. The fuel (C$_3$H$_8$) is consumed completely within \SI{0.1}{ms} of ignition onset.
+
+The radical pool (OH, H) shows a sharp spike at ignition followed by a quasi-steady concentration, indicating the establishment of partial equilibrium among radical species. Thermal NO forms more slowly than the main combustion products, reaching \SI{12274}{ppm} after \SI{5}{ms} --- consistent with the known kinetic limitation of the Zeldovich mechanism.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{species_evolution_otto.png}
+    \caption{Species evolution during constant-volume combustion of C$_3$H$_8$/air ($\phi = 1.0$, $T_0 = \SI{1150}{K}$, $P_0 = \SI{20}{bar}$).}
+    \label{fig:species_cv}
+\end{figure}
+
+\subsubsection{Constant-Pressure (Brayton) Combustion}
+
+\Cref{fig:species_cp} shows the CP combustion at lean conditions ($\phi = 0.4$, $T_0 = \SI{1100}{K}$, $P_0 = \SI{10}{bar}$), representative of a gas turbine combustor. The ignition delay is significantly longer ($\tau_{\mathrm{ign}} = \SI{8.68}{ms}$) due to the leaner mixture and lower initial conditions. The peak temperature reaches only \SI{1995}{K}, and NO formation is negligible (\SI{12}{ppm}), as this temperature is below the threshold for significant thermal NO$_x$ production.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{species_evolution_brayton.png}
+    \caption{Species evolution during constant-pressure combustion of C$_3$H$_8$/air ($\phi = 0.4$, $T_0 = \SI{1100}{K}$, $P_0 = \SI{10}{bar}$).}
+    \label{fig:species_cp}
+\end{figure}
+
+\subsubsection{Direct CV vs.\ CP Comparison}
+
+To isolate the effect of the combustion mode, \Cref{fig:cv_vs_cp} compares both reactors with identical initial conditions ($T_0 = \SI{1150}{K}$, $P_0 = \SI{15}{bar}$, $\phi = 1.0$). The CV reactor reaches \SI{3075}{K} (vs.\ \SI{2793}{K} for CP) and produces \SI{57}{\percent} more NO (\SI{12273}{ppm} vs.\ \SI{7843}{ppm}) and \SI{34}{\percent} more CO (\SI{38505}{ppm} vs.\ \SI{28671}{ppm}). This difference arises because the work done by expansion in the CP reactor reduces the gas temperature relative to the CV case.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{cv_vs_cp_kinetics.png}
+    \caption{Direct comparison of CV and CP combustion with identical initial conditions (\SI{1150}{K}, \SI{15}{bar}, $\phi = 1.0$).}
+    \label{fig:cv_vs_cp}
+\end{figure}
+
+% ---
+\subsection{Ignition Delay Analysis}
+
+\subsubsection{Temperature Dependence}
+
+\Cref{fig:ign_T} shows the ignition delay as a function of temperature in an Arrhenius-type plot (log~$\tau$ vs.\ $1000/T$). The linear trend confirms the Arrhenius behavior from \cref{eq:arrhenius}, spanning three orders of magnitude from $\SI{\sim 0.2}{ms}$ at \SI{1600}{K} to $\SI{\sim 400}{ms}$ at \SI{900}{K}. The CV reactor shows consistently shorter delays than CP, as the pressure rise during the induction period accelerates chain-branching reactions.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{ignition_delay_temperature.png}
+    \caption{Ignition delay vs.\ temperature (C$_3$H$_8$/air, $P = \SI{15}{bar}$, $\phi = 1.0$).}
+    \label{fig:ign_T}
+\end{figure}
+
+\subsubsection{Pressure Dependence}
+
+\Cref{fig:ign_P} shows the pressure dependence at $T = \SI{1200}{K}$. A log-log fit yields $\tau \propto P^{-0.77}$ for the CV reactor, close to the theoretical value of $-1$ for bimolecular reactions. The negative exponent reflects the increased collision frequency at higher pressures, promoting chain-branching radical production.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{ignition_delay_pressure.png}
+    \caption{Ignition delay vs.\ pressure (C$_3$H$_8$/air, $T = \SI{1200}{K}$, $\phi = 1.0$).}
+    \label{fig:ign_P}
+\end{figure}
+
+\subsubsection{Equivalence Ratio Dependence}
+
+\Cref{fig:ign_phi} shows that lean mixtures ($\phi < 1$) ignite slightly faster than rich ones, due to the excess oxygen promoting chain-branching reactions (H + O$_2$ $\rightarrow$ OH + O). The variation is modest at this temperature (\SI{1200}{K}), spanning roughly \SI{15}{\percent} over the range $\phi = 0.5$--$1.5$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{ignition_delay_phi.png}
+    \caption{Ignition delay vs.\ equivalence ratio (C$_3$H$_8$/air, $T = \SI{1200}{K}$, $P = \SI{15}{bar}$).}
+    \label{fig:ign_phi}
+\end{figure}
+
+% ---
+\subsection{Sensitivity Analysis}
+
+\Cref{fig:sensitivity} presents the results of a brute-force sensitivity analysis, where each of the 325 reactions in GRI-Mech~3.0 was individually multiplied by a factor of 2, and the resulting change in ignition delay was recorded.
+
+The three most influential reactions are:
+\begin{enumerate}
+    \item \textbf{CH$_2$O + H $\rightleftharpoons$ H$_2$ + HCO} --- formaldehyde decomposition. Doubling this rate increases $\tau_{\mathrm{ign}}$ by \SI{2078}{\percent}, making it the strongest inhibitor of ignition. This reaction competes with chain-branching by consuming H radicals.
+    \item \textbf{HCNN + OH $\rightleftharpoons$ H + HCO + N$_2$} --- increases $\tau$ by \SI{1754}{\percent}. Part of the nitrogen chemistry pathway.
+    \item \textbf{C$_2$H$_3$ + OH $\rightleftharpoons$ C$_2$H$_2$ + H$_2$O} --- increases $\tau$ by \SI{693}{\percent}. Vinyl radical scavenging.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{sensitivity_analysis.png}
+    \caption{Sensitivity of ignition delay to individual reaction rate doubling (C$_3$H$_8$/air, $T = \SI{1150}{K}$, $P = \SI{15}{bar}$, $\phi = 1.0$). Baseline $\tau_{\mathrm{ign}} = \SI{3.823}{ms}$.}
+    \label{fig:sensitivity}
+\end{figure}
+
+% ---
+\subsection{Emissions Analysis}
+
+\subsubsection{NO$_x$ vs.\ Residence Time}
+
+\Cref{fig:nox_time} demonstrates the kinetic nature of thermal NO$_x$ formation. At $T_0 = \SI{1100}{K}$ (representative of lean Brayton combustor conditions), NO$_x$ production is negligible even after \SI{50}{ms}. At \SI{1500}{K}, NO$_x$ reaches \SI{\sim 12000}{ppm}, illustrating the exponential temperature dependence of the Zeldovich mechanism. The right panel shows that richer mixtures produce more NO$_x$ due to higher flame temperatures, but very lean conditions ($\phi = 0.3$) effectively suppress thermal NO$_x$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{nox_residence_time.png}
+    \caption{Thermal NO$_x$ formation vs.\ residence time in a constant-pressure reactor.}
+    \label{fig:nox_time}
+\end{figure}
+
+\subsubsection{Emissions vs.\ Peak Combustion Temperature}
+
+\Cref{fig:emissions_temp} shows the relationship between peak combustion temperature and final pollutant concentrations. Both CO and NO increase with temperature, but through different mechanisms: CO rises due to equilibrium dissociation of CO$_2$ at high temperatures, while NO follows the exponential temperature dependence of the Zeldovich mechanism, becoming significant only above \SI{\sim 2000}{K}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{emissions_vs_peak_temp.png}
+    \caption{Final CO and NO$_x$ concentrations vs.\ peak combustion temperature (CV reactor, $\phi = 1.0$, $P = \SI{15}{bar}$).}
+    \label{fig:emissions_temp}
+\end{figure}
+
+\subsubsection{CO--NO$_x$ Tradeoff}
+
+\Cref{fig:emissions_phi} shows the classic CO--NO$_x$ tradeoff as a function of equivalence ratio in the Otto cycle (CR~=~10, equilibrium emissions):
+\begin{itemize}
+    \item \textbf{Rich ($\phi = 1.2$)}: CO $= \SI{59328}{ppm}$, NO $= \SI{1846}{ppm}$ --- high CO due to oxygen deficiency, low NO$_x$ due to lower peak temperature.
+    \item \textbf{Lean ($\phi = 0.8$)}: CO $= \SI{4066}{ppm}$, NO $= \SI{11690}{ppm}$ --- low CO with excess oxygen, but peak NO at the combination of high temperature and available O for the Zeldovich mechanism.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{otto_emissions_vs_phi.png}
+    \caption{Equilibrium CO and NO$_x$ emissions vs.\ equivalence ratio (Otto cycle, CR = 10).}
+    \label{fig:emissions_phi}
+\end{figure}
+
+% ---
+\subsection{Thermodynamic Cycle Performance}
+
+As supplementary analysis, the thermodynamic performance of both cycles was evaluated.
+
+\subsubsection{Otto Cycle}
+
+\Cref{fig:otto_eta} shows that thermal efficiency increases with compression ratio, from \SI{\sim 36}{\percent} at CR~=~6 to \SI{\sim 48}{\percent} at CR~=~15 for stoichiometric conditions. Leaner mixtures achieve higher efficiency due to the higher ratio of specific heats $\gamma$ (less fuel dilution).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{otto_eta_vs_CR.png}
+    \caption{Otto cycle thermal efficiency vs.\ compression ratio.}
+    \label{fig:otto_eta}
+\end{figure}
+
+\subsubsection{Brayton Cycle}
+
+\Cref{fig:brayton_eta} shows the Brayton cycle efficiency increasing from \SI{\sim 30}{\percent} at PR~=~4 to \SI{\sim 55}{\percent} at PR~=~20. The turbine inlet temperature (TIT) increases linearly with equivalence ratio and is independent of pressure ratio, confirming that TIT is set by the combustor heat release, not the compression process.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{brayton_eta_vs_PR.png}
+    \caption{Brayton cycle thermal efficiency vs.\ pressure ratio.}
+    \label{fig:brayton_eta}
+\end{figure}
+
+\subsubsection{Altitude Effects}
+
+\Cref{fig:altitude} shows the performance of both cycles across the operating altitude range. Thermal efficiency is nearly independent of altitude for both cycles, as it depends on the compression/pressure ratio rather than ambient conditions. However, absolute power output scales with air density, which drops by \SI{25.8}{\percent} from sea level to \SI{3000}{m} according to the ISA model.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{altitude_comparison.png}
+    \caption{Altitude effects on cycle performance: efficiency (left), specific work (center), and air density retention (right).}
+    \label{fig:altitude}
+\end{figure}
+
+% ============================================================
+\section{Conclusions}
+\label{sec:conclusions}
+
+This study compared constant-volume and constant-pressure combustion kinetics using detailed chemical kinetics modeling in Cantera. The main findings are:
+
+\begin{enumerate}
+    \item \textbf{CV vs.\ CP combustion}: Under identical initial conditions, CV combustion reaches \SI{10}{\percent} higher peak temperatures than CP, resulting in \SI{57}{\percent} more thermal NO and \SI{34}{\percent} more CO. This is caused by the pressure buildup during heat release in the closed volume.
+
+    \item \textbf{Ignition delay}: Follows Arrhenius-type temperature dependence, spanning three orders of magnitude over 900--\SI{1600}{K}. Pressure dependence follows $\tau \propto P^{-0.77}$. CV consistently shows shorter delays than CP due to self-compression during induction.
+
+    \item \textbf{Key reactions}: Sensitivity analysis identifies CH$_2$O + H $\rightleftharpoons$ H$_2$ + HCO as the most influential reaction for ignition timing, acting as a chain-inhibiting step by consuming H radicals.
+
+    \item \textbf{Emissions}: The classic CO--NO$_x$ tradeoff is confirmed: lean operation reduces CO but increases thermal NO$_x$ (peak at $\phi \approx 0.8$). NO$_x$ formation is strongly coupled to both temperature and residence time, making combustor design a critical factor.
+
+    \item \textbf{Thermodynamic cycles}: Both Otto (CR~=~10) and Brayton (PR~=~10) cycles achieve comparable thermal efficiencies (\SI{\sim 43}{\percent}--\SI{45}{\percent}). Altitude effects on efficiency are negligible, but absolute performance drops \SI{25.8}{\percent} at \SI{3000}{m} due to reduced air density.
+\end{enumerate}
+
+\subsection*{Implications for UAV Propulsion Selection}
+
+Returning to the original design question --- piston engine vs.\ turbojet for a fixed-wing UAV cruising at \SI{700}{km/h} (\mbox{Ma $\approx 0.58$}) --- the combustion analysis must be combined with a propulsive efficiency model to reach a meaningful conclusion.
+
+\paragraph{Propulsive efficiency and helical tip Mach number.} The thermal efficiencies computed above (\SI{\sim 43}{\percent} for Otto, \SI{\sim 45}{\percent} for Brayton) represent only the combustion-to-work conversion. The overall propulsion efficiency additionally depends on how efficiently mechanical work is converted into thrust.
+
+For propeller-driven aircraft, the critical parameter is the \textit{helical tip Mach number}:
+\begin{equation}
+    \mathrm{Ma}_{\mathrm{tip}} = \mathrm{Ma}_{\mathrm{flight}} \cdot \sqrt{1 + \mathrm{TSR}^2}
+\end{equation}
+where TSR is the ratio of blade tip rotational speed to flight speed. When $\mathrm{Ma}_{\mathrm{tip}}$ approaches 0.85--1.0, shock formation on the blade tips causes rapid efficiency degradation. At Ma~$= 0.58$:
+\begin{itemize}
+    \item \textbf{Conventional propeller} (TSR~$= 1.3$): $\mathrm{Ma}_{\mathrm{tip}} = 0.95$ --- deep in the compressibility regime, efficiency collapses to below \SI{10}{\percent}. Essentially unusable.
+    \item \textbf{High-speed propeller} (TSR~$= 0.9$, lower RPM, larger diameter): $\mathrm{Ma}_{\mathrm{tip}} = 0.78$ --- below drag divergence, efficiency remains near \SI{85}{\percent}.
+\end{itemize}
+For the turbojet, the Froude propulsive efficiency is $\eta_{\mathrm{prop}} = 2V / (V + V_{\mathrm{exit}})$. Using the ideal Brayton simulation result ($V_{\mathrm{exit}} \approx \SI{1035}{m/s}$), this gives $\eta_{\mathrm{prop}} \approx \SI{32}{\percent}$. However, this likely \textit{underestimates} real turbojet propulsive efficiency: the ideal cycle neglects turbine, compressor, and nozzle losses, which reduce the actual exhaust velocity to $V_{\mathrm{exit}} \approx 500$--\SI{700}{m/s} for small turbojets, yielding $\eta_{\mathrm{prop}} \approx 40$--\SI{50}{\percent} in practice.
+
+\Cref{fig:propulsion} shows these efficiencies across the Mach number range. The propeller design (TSR) determines whether the piston engine can operate at all at this speed. With a conventional propeller, the turbojet wins by default; with an optimized high-speed propeller, the piston engine retains a fuel economy advantage.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{propulsion_comparison.png}
+    \caption{Propulsive efficiency (left), overall efficiency (center), and estimated Breguet range (right) for piston+propeller vs.\ turbojet configurations.}
+    \label{fig:propulsion}
+\end{figure}
+
+\paragraph{The speed regime dilemma.} The cruise speed of \SI{700}{km/h} (Ma~$\approx 0.58$) falls in a transitional regime:
+\begin{itemize}
+    \item Below Ma~$\approx 0.5$: piston + propeller dominates clearly (propeller far from compressibility).
+    \item Ma~$= 0.5$--$0.65$: outcome depends entirely on propeller design. A conventional propeller (TSR $> 1.2$) hits transonic tip conditions and fails; an optimized high-speed propeller (TSR~$\approx 0.9$) still works.
+    \item Above Ma~$\approx 0.7$: even optimized propellers reach $\mathrm{Ma}_{\mathrm{tip}} > 0.94$ and the turbojet becomes the only viable option.
+\end{itemize}
+
+\paragraph{Combustion perspective.} The combustion analysis reveals that the Brayton combustor operates at significantly lower peak temperatures (\SI{\sim 1500}{K} at $\phi = 0.4$) than the piston engine (\SI{\sim 2900}{K} at $\phi = 1.0$), producing negligible NO$_x$ (\SI{12}{ppm} vs.\ \SI{12000}{ppm}). However, this difference stems from different operating philosophies (lean vs.\ stoichiometric), not from an inherent advantage of constant-pressure combustion. Under identical conditions ($\phi = 1.0$, same $T_0$ and $P_0$), the CV reactor produces only \SI{10}{\percent} higher temperatures than CP.
+
+\paragraph{Recommendation.} For the specified mission (\SI{700}{km/h}, \SI{3}{km} altitude), neither a pure turbojet nor a conventional piston+propeller is optimal. The pure turbojet suffers from poor Froude efficiency ($\eta_{\mathrm{prop}} \approx \SI{32}{\percent}$) due to excessive exhaust velocity relative to flight speed. The piston+propeller is limited by helical tip Mach compressibility, whose severity depends critically on propeller design parameters (RPM, diameter, blade geometry).
+
+From a purely thermodynamic standpoint, a \textbf{turboprop} or \textbf{high-bypass turbofan} would be ideal for this speed regime, combining the Brayton cycle's lean, low-emission combustion with higher propulsive efficiency through a larger-diameter, lower-velocity thrust mechanism.
+
+However, this is a UAV, not a manned aircraft. Turboprop engines at the scale required for UAVs are rare and expensive, and high-speed propellers capable of operating efficiently at Ma~$= 0.58$ (requiring low TSR, swept blades, advanced materials) are not readily available as off-the-shelf components. In contrast, small turbojet engines are widely available in the RC and UAV market, with mature supply chains and well-characterized performance.
+
+\paragraph{Final recommendation.} Given the practical constraints of UAV development --- component availability, cost, and integration complexity --- the \textbf{turbojet} is the recommended propulsion for this mission. While its Froude efficiency at Ma~$= 0.58$ is modest (\SI{\sim 32}{\percent}), it is the only realistically available propulsion system that can sustain \SI{700}{km/h} cruise. The combustion analysis confirms that its lean operating mode ($\phi = 0.3$--$0.5$) produces minimal NO$_x$ and operates at moderate peak temperatures, offering favorable thermal management for an unmanned platform. The higher fuel consumption relative to an ideal turboprop is an accepted trade-off for system availability and simplicity.
+
+% ============================================================
+\begin{thebibliography}{9}
+
+\bibitem{grimechweb}
+G.P.~Smith, D.M.~Golden, M.~Frenklach, et al.,
+\textit{GRI-Mech 3.0},
+\url{http://combustion.berkeley.edu/gri-mech/version30/text30.html}
+
+\bibitem{smith1999}
+G.P.~Smith, D.M.~Golden, M.~Frenklach, N.W.~Moriarty, B.~Eiteneer, M.~Goldenberg, C.T.~Bowman, R.K.~Hanson, S.~Song, W.C.~Gardiner, V.V.~Lissianski, Z.~Qin,
+``GRI-Mech 3.0,''
+1999. Available: \url{http://combustion.berkeley.edu/gri-mech/}
+
+\bibitem{cantera}
+D.G.~Goodwin, H.K.~Moffat, I.~Schoegl, R.L.~Speth, B.W.~Weber,
+\textit{Cantera: An Object-oriented Software Toolkit for Chemical Kinetics, Thermodynamics, and Transport Processes},
+Version 3.2.0, 2024.
+\url{https://www.cantera.org}
+
+\bibitem{turns2012}
+S.R.~Turns,
+\textit{An Introduction to Combustion: Concepts and Applications},
+3rd edition, McGraw-Hill, 2012.
+
+\bibitem{heywood2018}
+J.B.~Heywood,
+\textit{Internal Combustion Engine Fundamentals},
+2nd edition, McGraw-Hill Education, 2018.
+
+\bibitem{zeldovich1946}
+Ya.B.~Zeldovich,
+``The oxidation of nitrogen in combustion and explosions,''
+\textit{Acta Physicochim. URSS}, vol.~21, pp.~577--628, 1946.
+
+\bibitem{cadman2000}
+P.~Cadman, G.O.~Thomas, P.~Butler,
+``The auto-ignition of propane at intermediate temperatures and high pressures,''
+\textit{Phys. Chem. Chem. Phys.}, vol.~2, no.~23, pp.~5411--5419, 2000.
+
+\bibitem{petersen1999}
+E.L.~Petersen, D.F.~Davidson, R.K.~Hanson,
+``Kinetics modeling of shock-induced ignition in low-dilution CH$_4$/O$_2$ mixtures at high pressures and intermediate temperatures,''
+\textit{Combust. Flame}, vol.~117, no.~1--2, pp.~272--290, 1999.
+
+\end{thebibliography}
+
+\end{document}
